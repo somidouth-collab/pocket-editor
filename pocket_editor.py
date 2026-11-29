@@ -24,6 +24,7 @@ from quick_open import QuickOpen
 from plugin_manager import PluginManager
 from split_editor import SplitEditor
 from external_files import ExternalFiles
+from editor_updates import UpdateNotifier
 from editor_about import AboutDialog
 from plugin_sidebar import PluginSidebar, DEFAULT_PINS
 
@@ -397,6 +398,7 @@ class Editor:
         self.buffer.focus_set()
         self.refresh()
         self.external_files = ExternalFiles(self, editor_host)
+        self.updates = UpdateNotifier(self)
         if not safe_mode:
             available=[path for path in PLUGIN_DIR.glob('*.py') if not path.name.startswith('_') and path.stem not in self.disabled_plugins]
             if available:self._plugin_job=root.after(20,lambda:self.load_plugins(background=True))
@@ -545,6 +547,8 @@ class Editor:
         self.plugins = tk.Menu(bar, tearoff=False)
         help_menu = tk.Menu(bar, tearoff=False)
         help_menu.add_command(label="Documentation…", command=self.show_documentation)
+        help_menu.add_command(label="Check for Updates…", command=lambda:self.updates.check(manual=True))
+        help_menu.add_command(label="Update notification settings…", command=lambda:self.updates.preferences())
         help_menu.add_command(label="About Pocket Editor…", command=self.about.show)
         for label, menu in (("File", files), ("Edit", edit), ("View", view), ("Settings", settings), ("Plugins", self.plugins), ("Help", help_menu)):
             if label == "Plugins":
@@ -982,6 +986,7 @@ class Editor:
             if not self.save_settings():return
         self.closing = True
         self.external_files.close()
+        self.updates.close()
         self.quick_open.close()
         self.plugin_sidebar.cleanup()
         for api in reversed(tuple(self.plugin_apis.values())):
@@ -1275,6 +1280,7 @@ def main():
                 try:api.call_service('loading_indicator.finish',token)
                 except LookupError:pass
     editor.when_plugins_ready(start_session)
+    if not args.safe_mode:editor.updates.start()
     root.mainloop()
 
 

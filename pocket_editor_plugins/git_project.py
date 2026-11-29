@@ -3,6 +3,8 @@ import os
 import json
 import sys
 import webbrowser
+import time
+from pocket_editor_plugins._git_changes import CODES,SCOPES,describe,matches,summary,preview
 from pocket_editor_plugins._docking import create_window
 from pathlib import Path
 import queue
@@ -104,6 +106,8 @@ class GitProject:
         self.generation = 0
         self.rows = {}
         self.reviewed = None
+        self.entries = [];self.change_rows = {};self.diff_window = None
+        self.next_refresh = time.monotonic()+5
         self.buttons = []
         self.repository = None
         self.config_window = None
@@ -162,18 +166,30 @@ class GitProject:
         self.status = tk.StringVar(value="Choose a repository or clone your team's URL.")
         ttk.Label(body, textvariable=self.status, wraplength=700).pack(anchor="w", pady=(0, 8))
         self.loading_area = ttk.Frame(body); self.loading_area.pack(fill="x")
+        filters=ttk.Frame(body);filters.pack(fill='x',pady=(0,6))
+        self.query=tk.StringVar(self.root);self.scope=tk.StringVar(self.root,'All');self.auto_refresh=tk.BooleanVar(self.root,True)
+        ttk.Label(filters,text='Filter').pack(side='left')
+        ttk.Entry(filters,textvariable=self.query,width=18).pack(side='left',fill='x',expand=True,padx=5)
+        ttk.Combobox(filters,textvariable=self.scope,values=SCOPES,state='readonly',width=11).pack(side='left')
+        ttk.Checkbutton(filters,text='Auto',variable=self.auto_refresh).pack(side='left',padx=4)
+        self.query.trace_add('write',lambda *_:self.render_rows());self.scope.trace_add('write',lambda *_:self.render_rows())
+        self.change_summary=tk.StringVar(self.root,'No status loaded.')
+        ttk.Label(body,textvariable=self.change_summary,wraplength=640).pack(fill='x',pady=(0,5))
         table = ttk.Frame(body)
-        table.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(table, columns=("state", "path"), show="headings",
+        table.pack(fill="both", expand=True);table.columnconfigure(0,weight=1);table.rowconfigure(0,weight=1)
+        self.tree = ttk.Treeview(table, columns=("state", "path", "staged", "working"), show="headings",
                                  selectmode="extended", height=8)
-        self.tree.heading("state", text="Change")
-        self.tree.heading("path", text="File — select changes to commit")
-        self.tree.column("state", width=70, stretch=False)
-        self.tree.column("path", width=450)
+        for column,title,width in (('state','Change',90),('path','File — double-click for diff',360),('staged','Staged',95),('working','Unstaged',95)):
+            self.tree.heading(column,text=title);self.tree.column(column,width=width,minwidth=70,stretch=column=='path')
         scroll = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        horizontal=ttk.Scrollbar(table,orient='horizontal',command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll.set,xscrollcommand=horizontal.set)
+        self.tree.grid(row=0,column=0,sticky='nsew');scroll.grid(row=0,column=1,sticky='ns');horizontal.grid(row=1,column=0,sticky='ew')
+        self.tree.bind('<Double-1>',lambda event:self.view_diff())
+        self.tree.bind('<Return>',lambda event:self.view_diff() or 'break')
+        file_actions=ttk.Frame(body);file_actions.pack(fill='x',pady=5)
+        for label,callback in (('View Diff',self.view_diff),('Open File',self.open_selected),('Select All',lambda:self.tree.selection_set(self.tree.get_children()))):
+            self.button(file_actions,label,callback).pack(side='left',padx=(0,5))
         commit_row = ttk.Frame(body)
         commit_row.pack(fill="x", pady=10)
         self.message = tk.StringVar()
@@ -333,8 +349,10 @@ class GitProject:
         self.close_settings()
         self.generation += 1
         self.reviewed = None
-        self.rows.clear()
+        self.rows.clear();self.change_rows.clear();self.entries=[]
+        self.change_summary.set('No status loaded.')
         self.tree.delete(*self.tree.get_children())
+        if self.diff_window is not None and self.diff_window.winfo_exists():self.diff_window.destroy()
 
     def use_explorer(self):
         try:
@@ -381,19 +399,21 @@ class GitProject:
             else:
                 widget.configure(state="disabled" if busy else "normal")
 
-    def start(self, title, task, done=None):
+    def start(self, title, task, done=None, quiet=False):
         if self.busy or self.closed:
             return
-        self.set_busy(True)
-        self.loading = begin(self.api, title + "…", parent=self.loading_area)
-        self.status.set(title + "…")
+        if quiet:self.busy=True
+        else:
+            self.set_busy(True)
+            self.loading = begin(self.api, title + "…", parent=self.loading_area)
+            self.status.set(title + "…")
         generation = self.generation
         def work():
             try:
                 result = task()
-                self.results.put((generation, title, result, None, done))
+                self.results.put((generation, title, result, None, done, quiet))
             except Exception as error:
-                self.results.put((generation, title, None, str(error), done))
+                self.results.put((generation, title, None, str(error), done, quiet))
         threading.Thread(target=work, daemon=True).start()
 
     def poll(self):
@@ -402,7 +422,7 @@ class GitProject:
             return
         try:
             while True:
-                generation, title, result, error, done = self.results.get_nowait()
+                generation, title, result, error, done, quiet = self.results.get_nowait()
                 self.set_busy(False)
                 end(self.api, self.loading); self.loading = None
                 if error:
@@ -411,7 +431,7 @@ class GitProject:
                     if self.setup_window is not None and self.setup_window.winfo_exists():
                         self.git_status.configure(text=error)
                 elif generation == self.generation:
-                    self.status.set(title + " complete.")
+                    if not quiet:self.status.set(title + " complete.")
                     if done:
                         try:
                             done(result)
@@ -420,18 +440,21 @@ class GitProject:
                             self.log(str(error))
         except queue.Empty:
             pass
+        if (not self.busy and self.reviewed is not None and self.auto_refresh.get()
+                and self.window.winfo_viewable() and time.monotonic()>=self.next_refresh):
+            self.next_refresh=time.monotonic()+5;self.refresh(automatic=True)
         self.job = self.root.after(80, self.poll)
 
     def report_error(self, error):
         messagebox.showerror("Git Project", str(error), parent=self.window)
 
-    def refresh(self):
+    def refresh(self, automatic=False):
         if self.busy:
             return
         try:
-            folder = self.ensure_repository(self.folder.get())
+            folder = self.directory() if automatic else self.ensure_repository(self.folder.get())
         except (OSError, RuntimeError, ValueError) as error:
-            self.report_error(error)
+            if not automatic:self.report_error(error)
             return
         self.reviewed = None
         def task():
@@ -443,14 +466,62 @@ class GitProject:
             return branch.decode("utf-8", "replace").splitlines()[0], changed_paths(files)
         def done(result):
             branch, rows = result
-            self.tree.delete(*self.tree.get_children())
-            self.rows.clear()
-            for state, path, paths in rows:
-                item = self.tree.insert("", "end", values=(state, path))
-                self.rows[item] = paths
+            if self.entries!=rows or self.change_summary.get()=='No status loaded.':
+                self.entries=rows;self.render_rows()
             self.reviewed = folder
+            self.next_refresh=time.monotonic()+5
             self.status.set(f"{branch} · {len(rows)} changed files")
-        self.start("Refresh", task, done)
+        self.start("Refresh", task, done, quiet=automatic)
+
+    def render_rows(self):
+        if self.window is None or not self.window.winfo_exists():return
+        selected={tuple(self.rows[item]) for item in self.tree.selection() if item in self.rows}
+        self.tree.delete(*self.tree.get_children());self.rows.clear();self.change_rows.clear()
+        for i,row in enumerate(self.entries):
+            if not matches(row,self.query.get(),self.scope.get()):continue
+            state,path,paths=row
+            display=(' → '.join(reversed(paths)) if len(paths)>1 else path).replace('\n','\\n').replace('\t','\\t')
+            item=self.tree.insert('', 'end', iid=str(i),values=(describe(state),display,CODES.get(state[0],state[0]),CODES.get(state[1],state[1])))
+            self.rows[item]=paths;self.change_rows[item]=row
+            if tuple(paths) in selected:self.tree.selection_add(item)
+        counts=summary(self.entries)
+        self.change_summary.set(f"{counts['total']} files · {counts['staged']} staged · {counts['unstaged']} unstaged · {counts['untracked']} untracked · {counts['conflicts']} conflicts · {len(self.rows)} shown")
+
+    def view_diff(self):
+        if self.busy:return
+        selection=self.tree.selection()
+        if not selection:self.status.set('Select a changed file to inspect.');return
+        row=self.change_rows.get(selection[0])
+        if row is None:return
+        folder=self.reviewed
+        if folder is None:self.status.set('Refresh the repository before viewing changes.');return
+        def done(sections):
+            if self.diff_window is not None and self.diff_window.winfo_exists():self.diff_window.destroy()
+            self.diff_window=window=tk.Toplevel(self.window);window.title('Git changes — '+row[1]);window.geometry('850x550')
+            ttk.Label(window,text=row[1],padding=10).pack(fill='x')
+            notebook=ttk.Notebook(window);notebook.pack(fill='both',expand=True)
+            for title,value in sections.items():
+                frame=ttk.Frame(notebook);notebook.add(frame,text=title)
+                frame.columnconfigure(0,weight=1);frame.rowconfigure(0,weight=1)
+                text=tk.Text(frame,wrap='none',font=self.editor.editor_font,background='#10151b',foreground='#d1dae4')
+                text.grid(row=0,column=0,sticky='nsew');vertical=ttk.Scrollbar(frame,command=text.yview);vertical.grid(row=0,column=1,sticky='ns')
+                horizontal=ttk.Scrollbar(frame,orient='horizontal',command=text.xview);horizontal.grid(row=1,column=0,sticky='ew')
+                text.configure(yscrollcommand=vertical.set,xscrollcommand=horizontal.set)
+                text.tag_configure('added',foreground='#98c379');text.tag_configure('removed',foreground='#e06c75');text.tag_configure('hunk',foreground='#61afef')
+                for line in value.splitlines(keepends=True):
+                    tag='hunk' if line.startswith('@@') else 'added' if line.startswith('+') else 'removed' if line.startswith('-') else ''
+                    text.insert('end',line,(tag,) if tag else ())
+                text.configure(state='disabled')
+        self.start('View changes',lambda:preview(self.runner,folder,row),done)
+
+    def open_selected(self):
+        selected=self.tree.selection()
+        if not selected or self.reviewed is None:return
+        path=(self.reviewed/self.change_rows[selected[0]][1]).resolve()
+        if not path.is_relative_to(self.reviewed) or not path.is_file():
+            self.status.set('The selected file is deleted or points outside this repository.');return
+        self.editor.open_path(path)
+
 
     def show_settings(self):
         if self.busy:
@@ -688,6 +759,7 @@ class GitProject:
         if self.setup_window is not None and self.setup_window.winfo_exists():
             self.setup_window.destroy()
         self.close_settings()
+        if self.diff_window is not None and self.diff_window.winfo_exists():self.diff_window.destroy()
         self.closed = True
         self.runner.close()
         if self.job:

@@ -1,3 +1,16 @@
+# Pocket Editor — 2026.11.29
+
+Created by **Somi Douth** · somidouth@gmail.com
+
+- Added background checks for new stable PyPI releases, a nonmodal update notice, manual Check for Updates, release links and a copyable upgrade command. Notifications support Later, Skip version and saved preferences; updates remain user-controlled.
+- Expanded Git Project with a searchable changes list, staged/unstaged status, scope filters, totals, selection-preserving automatic refresh and file opening.
+- Added read-only staged and working-tree diff previews, including untracked text, rename handling and bounded binary/large-file notices. Reviewing changes never stages or commits them.
+- Updated Help, packaging checks and regression coverage for notifications and Git review.
+
+Upgrade with `pipx upgrade pocket-editor`, then restart. Runtime directories are version-specific; earlier drafts and preferences remain in the earlier runtime folder. Update checks contact public PyPI without sending project content. Windows 10 manual verification remains outstanding. License remains undecided.
+
+---
+
 # Pocket Editor — 2026.11.27
 
 Created by **Somi Douth** · somidouth@gmail.com

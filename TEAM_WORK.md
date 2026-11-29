@@ -141,3 +141,13 @@ Run `python3 -u -B tools/team_live_test.py` from the editor directory to open se
 You can type messages or attach files in either demo window while it runs. Keep manual project files outside `_automation`, which is reserved for automated heartbeat files. The controller offers Check Now, Pause Checks, Test Internet Relay, Use Local Connection, and Stop Test. It shows the temporary folder containing `test.log`, `status.json`, and both project copies. Logs and demo files remain after stopping; normal projects and editor settings are not used.
 
 For a finite local smoke test without public sharing, run `python3 -u -B tools/team_live_test.py --local-only --cycles 1`. The default continuous mode uses a temporary authenticated public tunnel for the demo project only.
+
+## Git changes list and diff review
+
+Git Project lists all Git-reported saved file changes across the selected repository: modified, added, deleted, renamed, copied, untracked and conflicting paths. Ignored files are excluded by Git unless already tracked; editor-only unsaved changes require Save before Git can see them.
+
+The list has separate staged and unstaged status columns, totals, a filename filter, **All / Staged / Unstaged / Untracked / Conflicts** scopes, and horizontal/vertical scrolling. Renames show the old and new names. Multiple rows can be selected for the existing Commit Selected action.
+
+Double-click a file, press Enter or use **View Diff** for read-only Staged and Unstaged patches. Untracked text files show their contents; binary and large-file previews display an explanatory message. Previewing never stages, commits or rewrites files and disables external diff/textconv helpers. **Open File** opens a selected existing file in Pocket Editor; deleted files remain inspectable through their diffs.
+
+**Auto** refreshes status about every five seconds while the Git view is visible and idle. Selection is preserved when paths remain in the view. Disable it to use Refresh manually. Filtering affects visible selection, so Commit Selected applies only to currently selected visible rows. Existing repository settings, Windows Git setup, commit, pull and push controls remain available.

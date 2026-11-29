@@ -153,3 +153,11 @@ Clean UTF-8 documents reload automatically, preserving the cursor and scroll pos
 Documents with unsaved text or rich formatting are kept intact. Their banner offers **Reload** (with confirmation before replacing edits) and **Keep Mine** (keeps the draft and acknowledges the disk version). × dismisses the notice. Save independently checks the current disk version and asks before overwriting an unacknowledged external change. The normal explicit Save policy still controls file writes.
 
 Deleted, renamed, unreadable or invalid-UTF-8 files never clear the open text. Missing/unreadable copies are retained as drafts. Files larger than 8 MB show a notice and require explicit Reload rather than automatic replacement; their hashes are checked in chunks when metadata changes. Recovered drafts retain their last known disk baseline when available. Open menus and modal dialogs defer automatic refreshes. Closing a document or the editor cancels its pending reload updates and terminates the owned checker process.
+
+## Published-update notifications
+
+Pocket Editor automatically checks the public PyPI release feed about eight seconds after startup, then every six hours. A nonmodal banner announces a newer published stable version; prereleases, empty releases and yanked-only releases are ignored. The check uses a short-lived helper process, has a timeout, and never sends project contents or API keys.
+
+Use **Help → Check for Updates…** to check immediately. **Help → Update notification settings…** enables or disables automatic checks. **Details** provides release notes, source downloads and a copyable `pipx upgrade pocket-editor` command; installation is never automatic. Source-checkout users should download the newer source release instead.
+
+**Later** reminds you after 24 hours for that version; a newer release can still notify you. **Skip version** hides only that release. Preferences are saved in `pocket_editor_updates_settings.json`. Automatic network failures are silent, and safe mode does not start automatic checks. Notifications are available to users running a version that includes this checker; earlier installations need an upgrade first.

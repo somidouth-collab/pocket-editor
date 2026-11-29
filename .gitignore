@@ -33,3 +33,8 @@ fusionphp_tools_settings.json
 
 # Local Web Tools preferences
 web_tools_settings.json
+
+# Local update preferences and optional tool environments
+pocket_editor_updates_settings.json
+tools/web/node_modules/
+tools/terminal/.venv/
